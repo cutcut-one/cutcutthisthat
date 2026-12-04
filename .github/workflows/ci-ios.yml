@@ -1,6 +1,6 @@
 # Build + test vibecut (iOS và/hoặc Android) trên máy GitHub thay cho Mac 16GB của owner.
 # Log PUBLIC phải câm: chỉ in đếm/xanh-đỏ; chi tiết lỗi (đường dẫn + dòng lỗi) gửi thành comment trên commit của repo PRIVATE.
-# Chạy: gh workflow run ci-ios.yml -R cutcut-one/cutcutthisthat -f ref=<nhánh> [-f tests="ClassA ClassB"] [-f platforms="ios android"]
+# Chạy: gh workflow run ci-ios.yml -R cutcut-one/cutcutthisthat -f ref=<nhánh> [-f tests="ClassA ClassB"] [-f platforms="ios android mac"] [-f mactests="ClassA"]
 name: ci-ios
 run-name: ci ${{ inputs.ref }}
 on:
@@ -8,7 +8,8 @@ on:
     inputs:
       ref: { description: 'nhánh/commit vibecut', required: true }
       tests: { description: 'lớp CutCutTests (cách bằng dấu cách); trống = chỉ build', default: '' }
-      platforms: { description: 'ios android (cách bằng dấu cách)', default: 'ios android' }
+      platforms: { description: 'ios android mac (cách bằng dấu cách)', default: 'ios android' }
+      mactests: { description: 'lớp CutCutMacTests (cách bằng dấu cách); trống = chạy hết', default: '' }
 
 jobs:
   ios:
@@ -68,3 +69,27 @@ jobs:
           { echo "### CI Android \`${{ inputs.ref }}\` — $sum"; echo '```'; grep -E '^e: |FAILED|What went wrong|Could not|> ' -A3 /tmp/android.log | sed 's#.*/vibecut/##' | head -60; echo '```'; } > /tmp/report.md
           gh api repos/nguyenphp/vibecut/commits/$(git rev-parse HEAD)/comments -F body=@/tmp/report.md >/dev/null 2>&1 || echo "không gửi được báo cáo"
           [ $r = 0 ]
+
+  mac:
+    if: contains(inputs.platforms, 'mac')
+    runs-on: macos-15
+    timeout-minutes: 150
+    env: { GH_TOKEN: '${{ secrets.VIBECUT_PAT }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: nguyenphp/vibecut, ref: '${{ inputs.ref }}', token: '${{ secrets.VIBECUT_PAT }}', path: vibecut }
+      - name: xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version | head -1
+      - name: mac test
+        working-directory: vibecut
+        run: |
+          only=$(for c in ${{ inputs.mactests }}; do printf -- '-only-testing:CutCutMacTests/%s ' "$c"; done)
+          t=0; xcodebuild test -project ios/CutCut/CutCut.xcodeproj -scheme CutCutMacTests -destination 'platform=macOS' -derivedDataPath /tmp/dd \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO $only > /tmp/mac.log 2>&1 || t=$?
+          sum="mac: $([ $t = 0 ] && echo xanh || echo ĐỎ) | $(grep -E 'Executed [0-9]+ tests' /tmp/mac.log | tail -1 | sed 's/^[[:space:]]*//')"
+          echo "$sum"   # chỉ đếm, không in code
+          { echo "### CI Mac \`${{ inputs.ref }}\` — $sum"; echo '```';
+            grep -E ' error: ' /tmp/mac.log | sed 's#.*/vibecut/##' | sort -u | head -30
+            grep -E "' failed \(|error: -\[" /tmp/mac.log | sed 's#.*/vibecut/##' | head -30; echo '```'; } > /tmp/report.md
+          gh api repos/nguyenphp/vibecut/commits/$(git rev-parse HEAD)/comments -F body=@/tmp/report.md >/dev/null 2>&1 || echo "không gửi được báo cáo"
+          [ $t = 0 ]
