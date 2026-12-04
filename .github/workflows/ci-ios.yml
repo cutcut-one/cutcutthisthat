@@ -66,7 +66,8 @@ jobs:
           [ -f app/google-services.json ] || echo '{"project_info":{"project_id":"ci"},"client":[]}' > /dev/null
           r=0; ./gradlew -q :app:compileDebugKotlin :app:testDebugUnitTest > /tmp/android.log 2>&1 || r=$?
           sum="android: $([ $r = 0 ] && echo xanh || echo ĐỎ)"; echo "$sum"
-          { echo "### CI Android \`${{ inputs.ref }}\` — $sum"; echo '```'; grep -E '^e: |FAILED|What went wrong|Could not|> ' -A3 /tmp/android.log | sed 's#.*/vibecut/##' | head -60; echo '```'; } > /tmp/report.md
+          { echo "### CI Android \`${{ inputs.ref }}\` — $sum"; echo '```'; grep -E '^e: |FAILED|What went wrong|Could not|> ' -A3 /tmp/android.log | sed 's#.*/vibecut/##' | head -60
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -q '<failure' "$f" 2>/dev/null && python3 -c "import sys,xml.etree.ElementTree as E;[print('FAIL',c.get('classname'),c.get('name'),'—',(c.find('failure').get('message') or '')[:200]) for c in E.parse(sys.argv[1]).iter('testcase') if c.find('failure') is not None]" "$f"; done | head -40; echo '```'; } > /tmp/report.md
           gh api repos/nguyenphp/vibecut/commits/$(git rev-parse HEAD)/comments -F body=@/tmp/report.md >/dev/null 2>&1 || echo "không gửi được báo cáo"
           [ $r = 0 ]
 
